@@ -1,5 +1,37 @@
 import whisper
 import os
+import numpy as np
+
+# 让 Whisper 使用 imageio-ffmpeg 捆绑的 ffmpeg（避免 PATH 中无 ffmpeg 时报错）
+def _get_ffmpeg_exe():
+    try:
+        from imageio_ffmpeg import get_ffmpeg_exe
+        return get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
+
+def _patched_load_audio(file: str, sr: int = 16000):
+    """替换 whisper 的 load_audio，使用指定 ffmpeg 路径"""
+    from subprocess import run, CalledProcessError
+    ffmpeg_exe = _get_ffmpeg_exe()
+    cmd = [
+        ffmpeg_exe,
+        "-nostdin",
+        "-threads", "0",
+        "-i", file,
+        "-f", "s16le",
+        "-ac", "1",
+        "-acodec", "pcm_s16le",
+        "-ar", str(sr),
+        "-",
+    ]
+    try:
+        out = run(cmd, capture_output=True, check=True).stdout
+    except CalledProcessError as e:
+        raise RuntimeError(f"Failed to load audio: {e.stderr.decode()}") from e
+    return np.frombuffer(out, np.int16).flatten().astype(np.float32) / 32768.0
+
+whisper.audio.load_audio = _patched_load_audio
 
 whisper_model = None
 
